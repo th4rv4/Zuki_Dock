@@ -2,7 +2,8 @@ package com.th4rv4.zukidock.aa
 
 /**
  * What this head unit tells the phone it has: a touch screen showing H.264 video, a sensor
- * source for night mode and driving status, system sounds, and a microphone.
+ * source for night mode and driving status, system sounds, a microphone, media keys and a
+ * media status feed (what is playing on the phone, for the dock's own music card).
  *
  * Android Auto ends the session with "No audio/mic" unless at least one audio sink is announced
  * (system sounds, 16 kHz mono PCM) and, for a car, a microphone. Media and speech audio are not
@@ -38,10 +39,13 @@ object Discovery {
                 bool(5, true)
             }
         }
-        // Service: id=1, input_source_service=4 { touchscreen=2 { width=1, height=2 } }
+        // Service: id=1, input_source_service=4 { keycodes_supported=1, touchscreen=2 { width=1, height=2 } }
         message(1) {
             varint(1, Aa.CH_INPUT)
             message(4) {
+                for (key in intArrayOf(Aa.KEY_PLAY_PAUSE, Aa.KEY_NEXT, Aa.KEY_PREVIOUS, Aa.KEY_PLAY, Aa.KEY_PAUSE)) {
+                    varint(1, key)
+                }
                 message(2) {
                     varint(1, g.videoWidth)
                     varint(2, g.videoHeight)
@@ -73,6 +77,11 @@ object Discovery {
                     varint(3, 1)
                 }
             }
+        }
+        // Service: id=1, media_playback_service=9 {} : the phone sends what is playing.
+        message(1) {
+            varint(1, Aa.CH_MEDIA_STATUS)
+            message(9) {}
         }
         // ServiceDiscoveryResponse: make=2, model=3, year=4, vehicle_id=5, driver_position=6,
         // head_unit_make=7, head_unit_model=8, sw_build=9, sw_version=10,

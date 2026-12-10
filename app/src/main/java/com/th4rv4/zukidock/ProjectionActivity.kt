@@ -13,6 +13,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
 import com.th4rv4.zukidock.aa.Geometry
 import com.th4rv4.zukidock.aa.VideoDecoder
 
@@ -26,6 +27,9 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private var surface: Surface? = null
     private var decoder: VideoDecoder? = null
     private var geometry: Geometry? = null
+    private lateinit var musicView: View
+    private lateinit var music: MusicCard
+    private val onMediaChanged: () -> Unit = { music.update(Dock.media) }
 
     private val onDockChanged: () -> Unit = {
         if (Dock.state != Dock.State.RUNNING) finish()
@@ -38,17 +42,27 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         view = TextureView(this)
         view.surfaceTextureListener = this
         view.setOnTouchListener { _, e -> onTouch(e); true }
-        setContentView(view)
+        musicView = layoutInflater.inflate(R.layout.music_card, null)
+        music = MusicCard(musicView)
+        setContentView(FrameLayout(this).apply {
+            addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(musicView, FrameLayout.LayoutParams(0, 0))
+            addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> placeMusicCard(r - l, b - t) }
+        })
     }
 
     override fun onStart() {
         super.onStart()
         Dock.listen(onDockChanged)
+        Dock.listenMedia(onMediaChanged)
+        music.update(Dock.media)
         if (Dock.state != Dock.State.RUNNING) finish()
     }
 
     override fun onStop() {
         Dock.unlisten(onDockChanged)
+        Dock.unlistenMedia(onMediaChanged)
+        music.stop()
         super.onStop()
     }
 
@@ -102,6 +116,25 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         Log.i("Projection: view ${width}x$height, video scaled ${"%.3f".format(sx)} x ${"%.3f".format(sy)}")
     }
 
+    /**
+     * Puts our music card exactly over Android Auto's media card: the left panel of its layout,
+     * measured on this screen as a share of its width and height.
+     */
+    private fun placeMusicCard(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val lp = musicView.layoutParams as FrameLayout.LayoutParams
+        val left = (width * CARD_LEFT).toInt()
+        val top = (height * CARD_TOP).toInt()
+        val w = (width * CARD_WIDTH).toInt()
+        val h = (height * CARD_HEIGHT).toInt()
+        if (lp.leftMargin == left && lp.topMargin == top && lp.width == w && lp.height == h) return
+        lp.leftMargin = left
+        lp.topMargin = top
+        lp.width = w
+        lp.height = h
+        musicView.post { musicView.layoutParams = lp }
+    }
+
     // ---- Touch ----
 
     private fun onTouch(e: MotionEvent) {
@@ -129,6 +162,15 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
             )
         }
         session.sendTouch(action, e.actionIndex, pointers)
+    }
+
+    companion object {
+        // Android Auto's media card on this screen, as shares of the screen (measured from a
+        // 2340x1080 screenshot: 18,18 to 768,1062 px).
+        private const val CARD_LEFT = 0.0078f
+        private const val CARD_TOP = 0.0169f
+        private const val CARD_WIDTH = 0.3203f
+        private const val CARD_HEIGHT = 0.9662f
     }
 
     private fun hideSystemBars() {

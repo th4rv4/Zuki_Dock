@@ -33,6 +33,9 @@ object Dock {
         private set
     var geometry: Geometry? = null
         private set
+    /** What is playing on the phone, for the music card. */
+    var media = Session.Media()
+        private set
 
     /**
      * Auto Connect fires once per app start and once each time the phone's hotspot comes back,
@@ -47,11 +50,14 @@ object Dock {
 
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
+    private val mediaListeners = LinkedHashSet<() -> Unit>()
     private var lastEndMs = 0L
     private var pendingConnect: Runnable? = null
 
     fun listen(l: () -> Unit) { listeners += l }
     fun unlisten(l: () -> Unit) { listeners -= l }
+    fun listenMedia(l: () -> Unit) { mediaListeners += l }
+    fun unlistenMedia(l: () -> Unit) { mediaListeners -= l }
 
     val busy get() = state == State.CONNECTING || state == State.RUNNING || pendingConnect != null
 
@@ -106,6 +112,13 @@ object Dock {
                 }
             }
 
+            override fun onMedia(media: Session.Media) {
+                main.post {
+                    this@Dock.media = media
+                    for (l in mediaListeners.toList()) l()
+                }
+            }
+
             override fun onEnded(end: Session.End) {
                 main.post { onSessionEnded(end) }
             }
@@ -135,6 +148,8 @@ object Dock {
     private fun onSessionEnded(end: Session.End) {
         session = null
         videoReady = false
+        media = Session.Media()
+        for (l in mediaListeners.toList()) l()
         lastEnd = end
         lastEndMs = SystemClock.elapsedRealtime()
         state = State.ENDED

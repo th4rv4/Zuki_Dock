@@ -15,6 +15,7 @@ object Aa {
     const val CH_INPUT = 3
     const val CH_SYSTEM_AUDIO = 5
     const val CH_MIC = 7
+    const val CH_MEDIA_STATUS = 9
 
     // Frame flags: independent bits.
     const val FLAG_FIRST = 0x01
@@ -67,6 +68,17 @@ object Aa {
     const val KEY_BINDING_REQUEST = 0x8002
     const val KEY_BINDING_RESPONSE = 0x8003
 
+    // Media status channel: what is playing on the phone.
+    const val MEDIA_STATUS = 0x8001
+    const val MEDIA_METADATA = 0x8003
+
+    // Media keys, as Android keycodes.
+    const val KEY_PLAY_PAUSE = 85
+    const val KEY_NEXT = 87
+    const val KEY_PREVIOUS = 88
+    const val KEY_PLAY = 126
+    const val KEY_PAUSE = 127
+
     // Sensor types.
     const val SENSOR_NIGHT = 10
     const val SENSOR_DRIVING_STATUS = 13
@@ -89,6 +101,7 @@ object Aa {
         CH_INPUT -> "input"
         CH_SYSTEM_AUDIO -> "system-audio"
         CH_MIC -> "mic"
+        CH_MEDIA_STATUS -> "media-status"
         else -> "ch$ch"
     }
 }

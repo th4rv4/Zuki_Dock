@@ -44,7 +44,28 @@ class Session(
         fun onEnded(end: End)
         /** Video has been set up by the phone; the screen can now be shown. */
         fun onVideoReady()
+        /** What is playing on the phone changed. */
+        fun onMedia(media: Media)
     }
+
+    /** What is playing on the phone, merged from the phone's status and track updates. */
+    data class Media(
+        /** 1 stopped, 2 playing, 3 paused; 0 until the phone says. */
+        val state: Int = 0,
+        val source: String? = null,
+        val positionSeconds: Int = 0,
+        val song: String? = null,
+        val artist: String? = null,
+        val album: String? = null,
+        val art: ByteArray? = null,
+        val durationSeconds: Int = 0,
+    ) {
+        val playing get() = state == 2
+        /** Something is loaded, playing or paused. */
+        val active get() = (state == 2 || state == 3) && !song.isNullOrEmpty()
+    }
+
+    @Volatile private var media = Media()
 
     /** Where decoded video goes. Null until the projection screen has a surface. */
     interface VideoSink {
@@ -114,6 +135,19 @@ class Session(
                 varint(3, action)
             }
         send(Aa.CH_INPUT, Aa.INPUT_REPORT, report.toByteArray())
+    }
+
+    /** A media key press: play/pause, next, previous. Sent as down then up. */
+    fun sendKey(keycode: Int) {
+        for (down in booleanArrayOf(true, false)) {
+            // InputReport: timestamp=1 (ns), key_event=4 { keys=1 { keycode=1, down=2, metastate=3, longpress=4 } }
+            val report = ProtoWriter()
+                .varint(1, SystemClock.elapsedRealtimeNanos())
+                .message(4) {
+                    message(1) { varint(1, keycode); bool(2, down); varint(3, 0); bool(4, false) }
+                }
+            send(Aa.CH_INPUT, Aa.INPUT_REPORT, report.toByteArray())
+        }
     }
 
     /** Tells Android Auto whether it is night, for its dark theme. */
@@ -329,6 +363,7 @@ class Session(
             Aa.CH_SENSOR -> onSensor(type, msg, size)
             Aa.CH_INPUT -> onInput(type, msg, size)
             Aa.CH_MIC -> onMic(type, msg, size)
+            Aa.CH_MEDIA_STATUS -> onMediaStatus(type, msg, size)
             else -> Log.i("Session: type $type on ${Aa.channelName(channel)} not handled")
         }
     }
@@ -386,6 +421,38 @@ class Session(
             Aa.MEDIA_STOP -> Unit
             else -> Log.i("Session: system audio message $type not handled")
         }
+    }
+
+    private fun onMediaStatus(type: Int, msg: ByteArray, size: Int) {
+        val body = ProtoReader.of(msg, 2, size - 2)
+        val old = media
+        media = when (type) {
+            // MediaPlaybackStatus: state=1, media_source=2, playback_seconds=3. Any field may be
+            // missing from an update, so keep what we had.
+            Aa.MEDIA_STATUS -> old.copy(
+                state = if (body.has(1)) body.int(1) else old.state,
+                source = body.string(2) ?: old.source,
+                positionSeconds = if (body.has(3)) body.int(3) else old.positionSeconds,
+            )
+            // MediaMetaData: song=1, artist=2, album=3, album_art=4, duration_seconds=6
+            Aa.MEDIA_METADATA -> {
+                val song = body.string(1)
+                if (song != old.song) Log.i("Session: now playing \"$song\" by ${body.string(2)}")
+                old.copy(
+                    song = song,
+                    artist = body.string(2),
+                    album = body.string(3),
+                    art = body.blobs[4]?.lastOrNull() ?: if (song == old.song) old.art else null,
+                    durationSeconds = body.int(6),
+                )
+            }
+            else -> {
+                Log.i("Session: media status message $type not handled")
+                return
+            }
+        }
+        if (media.state != old.state) Log.i("Session: music ${when (media.state) { 2 -> "playing"; 3 -> "paused"; 1 -> "stopped"; else -> "state ${media.state}" }}")
+        listener.onMedia(media)
     }
 
     private fun onSensor(type: Int, msg: ByteArray, size: Int) {
