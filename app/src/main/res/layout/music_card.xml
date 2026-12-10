@@ -13,14 +13,20 @@
     android:paddingEnd="18dp"
     android:paddingBottom="16dp">
 
-    <TextView
-        android:id="@+id/music_source"
+    <!-- The music app's icon, taken from Android Auto's own card underneath. -->
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="#C9CBD2"
-        android:textSize="12sp" />
+        android:layout_height="wrap_content">
+
+        <ImageView
+            android:id="@+id/music_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:background="@drawable/icon_clip"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            android:visibility="invisible" />
+    </FrameLayout>
 
     <ImageView
         android:id="@+id/music_art"

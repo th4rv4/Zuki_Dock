@@ -43,6 +43,8 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private var mediaVotes = 0
     /** Until when to check quickly, after a tap that may have changed Android Auto's layout. */
     private var fastUntilMs = 0L
+    /** The song whose app icon we last took from Android Auto's card. */
+    private var iconSong: String? = null
 
     private val onDockChanged: () -> Unit = {
         if (Dock.state != Dock.State.RUNNING) finish()
@@ -214,10 +216,39 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         val bright = maxOf(dotA, dotB)
         val dim = minOf(dotA, dotB)
         val dots = bright > 190 && dim < bright - 40 && dim > between + 20
+        // The left dot lit means the card is on its player page, which has the app icon.
+        if (dots && dotA > dotB && Dock.media.song != iconSong) {
+            iconSong = Dock.media.song
+            music.setAppIcon(appIcon(g))
+        }
         if (dots != music.panelIsMedia) {
             Log.i("Projection: panel check dots=$dots (dotA=$dotA dotB=$dotB between=$between left=$left right=$right)")
         }
         return dots
+    }
+
+    /**
+     * Copies the music app's icon from the top left corner of Android Auto's media card, at
+     * full resolution, so our card shows the same icon in the same place. Android Auto tints it
+     * to suit the album art, so it is taken again for each song.
+     */
+    private fun appIcon(g: Geometry): Bitmap? {
+        val full = view.getBitmap(view.width, view.height) ?: return null
+        return try {
+            fun px(fx: Float) = ((g.marginWidth / 2f + fx * g.contentWidth) / g.videoWidth * full.width).toInt()
+            fun py(fy: Float) = ((g.marginHeight / 2f + fy * g.contentHeight) / g.videoHeight * full.height).toInt()
+            val l = px(ICON_LEFT); val t = py(ICON_TOP)
+            val r = px(ICON_LEFT + ICON_W); val b = py(ICON_TOP + ICON_H)
+            if (r <= l || b <= t || r > full.width || b > full.height) return null
+            val crop = Bitmap.createBitmap(full, l, t, r - l, b - t)
+            // The frame is squeezed vertically before our crop; scaling to a square undoes that.
+            Bitmap.createScaledBitmap(crop, ICON_PX, ICON_PX, true)
+        } catch (e: Exception) {
+            Log.w("Projection: couldn't take the app icon: $e")
+            null
+        } finally {
+            full.recycle()
+        }
     }
 
     // ---- Touch ----
@@ -272,6 +303,13 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         private const val DOT_B_X = 0.3047f
         private const val DOT_Y = 0.0626f
         private const val DOT_GAP = 0.0141f
+
+        // The app icon in the media card's top left corner (2340x1080 screenshot: 49,49 to 89,89).
+        private const val ICON_LEFT = 0.02094f
+        private const val ICON_TOP = 0.04537f
+        private const val ICON_W = 0.01709f
+        private const val ICON_H = 0.03704f
+        private const val ICON_PX = 96
 
         /** Android Auto's side bar of apps starts here, as a share of the screen width. */
         private const val RAIL_X = 0.935f

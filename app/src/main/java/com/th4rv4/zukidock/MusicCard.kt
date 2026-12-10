@@ -1,5 +1,6 @@
 package com.th4rv4.zukidock
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
@@ -19,7 +20,7 @@ import com.th4rv4.zukidock.aa.Session
  */
 class MusicCard(private val root: View) {
 
-    private val source: TextView = root.findViewById(R.id.music_source)
+    private val icon: ImageView = root.findViewById(R.id.music_icon)
     private val art: ImageView = root.findViewById(R.id.music_art)
     private val title: TextView = root.findViewById(R.id.music_title)
     private val artist: TextView = root.findViewById(R.id.music_artist)
@@ -55,6 +56,7 @@ class MusicCard(private val root: View) {
 
     init {
         art.clipToOutline = true
+        icon.clipToOutline = true
         root.findViewById<View>(R.id.music_prev).setOnClickListener { key(Aa.KEY_PREVIOUS) }
         root.findViewById<View>(R.id.music_next).setOnClickListener { key(Aa.KEY_NEXT) }
         play.setOnClickListener { key(Aa.KEY_PLAY_PAUSE) }
@@ -70,10 +72,6 @@ class MusicCard(private val root: View) {
             main.removeCallbacks(tick)
             return
         }
-        // The phone names the app; a package name (com.example.app) isn't worth showing.
-        val name = m.source?.takeIf { it.isNotEmpty() && !it.contains('.') }
-        source.text = name ?: ""
-        source.visibility = if (name == null) View.INVISIBLE else View.VISIBLE
         title.text = m.song
         artist.text = listOfNotNull(m.artist, m.album).firstOrNull { it.isNotEmpty() } ?: ""
         play.setImageResource(if (m.playing) R.drawable.ic_pause else R.drawable.ic_play)
@@ -83,6 +81,12 @@ class MusicCard(private val root: View) {
     }
 
     fun stop() = main.removeCallbacks(tick)
+
+    /** The music app's icon, as Android Auto draws it on its own card. */
+    fun setAppIcon(bitmap: Bitmap?) {
+        icon.setImageBitmap(bitmap)
+        icon.visibility = if (bitmap == null) View.INVISIBLE else View.VISIBLE
+    }
 
     private fun showArt(bytes: ByteArray?) {
         if (bytes === shownArt) return
