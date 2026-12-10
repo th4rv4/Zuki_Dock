@@ -1,10 +1,10 @@
 package com.th4rv4.zukidock.aa
 
 /**
- * Finds things in Android Auto's own picture: its left panel (where the media card or the map
- * sits), the media card's page dots and the music app's icon. Nothing here is hard-coded to one
- * screen: the panel is found by scanning for the black gaps around it, and the dots and icon are
- * placed from the panel's corner in Android Auto's own units, which grow with the density the
+ * Finds things in Android Auto's own picture: the cards in its left column (the media card,
+ * a Maps suggestion card, or the map), the media card's page dots and the music app's icon. Nothing here is hard-coded to one
+ * screen: the cards are found by scanning for the black gaps around them, and the dots and icon
+ * are placed from a card's corner in Android Auto's own units, which grow with the density the
  * dock announces.
  *
  * Works on a copy of the raw video frame (margins included, before our crop) of any size, read
@@ -46,12 +46,14 @@ class AaLayout(
     }
 
     /**
-     * Finds the left panel in a frame of [w] x [h] pixels. The panel sits on pure black: black
-     * columns to its left, a black gap of several columns to its right before the big area, and
-     * black rows above and below it. Rows and columns away from its rounded corners are tested.
-     * Null if the picture doesn't look like that (still loading, or a layout without the panel).
+     * Finds the cards in Android Auto's left column in a frame of [w] x [h] pixels, top to
+     * bottom. The column sits on pure black: black columns to its left, a black gap of several
+     * columns to its right before the big area, and black rows above, below and between its
+     * cards (at larger sizes Android Auto stacks a Maps suggestion card above the media card).
+     * Rows and columns away from the rounded corners are tested. Empty if the picture doesn't
+     * look like that (still loading, or a layout without the column).
      */
-    fun findPanel(w: Int, h: Int, pixel: (Int, Int) -> Int): Box? {
+    fun findCards(w: Int, h: Int, pixel: (Int, Int) -> Int): List<Box> {
         fun black(x: Int, y: Int): Boolean {
             val c = pixel(x, y)
             return ((c shr 16) and 0xFF) + ((c shr 8) and 0xFF) + (c and 0xFF) < 40
@@ -63,13 +65,13 @@ class AaLayout(
         val y1 = ((g.marginHeight / 2f + g.contentHeight) / g.videoHeight * h).toInt() - 1
         val cw = x1 - x0
         val ch = y1 - y0
-        if (cw < 50 || ch < 50) return null
+        if (cw < 50 || ch < 50) return emptyList()
 
-        val rows = (1..9).map { y0 + ch * it / 10 }
+        val rows = (1..19).map { y0 + ch * it / 20 }
         fun columnBlack(x: Int) = rows.all { black(x, it) }
         var left = x0
         while (left < x0 + cw / 5 && columnBlack(left)) left++
-        if (left >= x0 + cw / 5) return null
+        if (left >= x0 + cw / 5) return emptyList()
 
         val gapRun = maxOf(3, w / 400)
         var right = -1
@@ -81,20 +83,32 @@ class AaLayout(
             } else run = 0
             x++
         }
-        if (right < 0) return null
+        if (right < 0) return emptyList()
 
+        // Split the column into cards at black rows.
         val cols = (1..5).map { left + (right - left) * it / 6 }
         fun rowBlack(y: Int) = cols.all { black(it, y) }
-        var top = y0
-        while (top < y0 + ch / 4 && rowBlack(top)) top++
-        var bottom = y1
-        while (bottom > y1 - ch / 4 && rowBlack(bottom)) bottom--
-        if (bottom - top < ch * 7 / 10) return null
+        val spans = ArrayList<IntArray>()
+        var start = -1
+        var blackRun = 0
+        for (y in y0..y1) {
+            if (rowBlack(y)) {
+                blackRun++
+                if (start >= 0 && blackRun >= gapRun) {
+                    spans += intArrayOf(start, y - blackRun)
+                    start = -1
+                }
+            } else {
+                if (start < 0) start = y
+                blackRun = 0
+            }
+        }
+        if (start >= 0) spans += intArrayOf(start, y1)
 
-        // Frame pixels to screen pixels.
+        // Frame pixels to screen pixels; drop slivers that can't be a card.
         fun sx(px: Int) = ((px + 0.5f) / w * g.videoWidth - g.marginWidth / 2f) / g.contentWidth * viewWidth
         fun sy(py: Int) = ((py + 0.5f) / h * g.videoHeight - g.marginHeight / 2f) / g.contentHeight * viewHeight
-        return Box(sx(left), sy(top), sx(right), sy(bottom))
+        return spans.filter { it[1] - it[0] >= ch / 6 }.map { Box(sx(left), sy(it[0]), sx(right), sy(it[1])) }
     }
 
     /** A screen point to the matching pixel in a [w] x [h] frame. */

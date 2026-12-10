@@ -34,6 +34,8 @@ class MusicCard(private val root: View) {
     /** When the phone last told us the position, to keep the bar moving between updates. */
     private var positionAtMs = 0L
     private var shownArt: ByteArray? = null
+    /** The placeholder note's padding, as the layout sets it. */
+    private val notePadding = art.paddingLeft
 
     /**
      * Whether Android Auto's media card is what sits in that panel right now. When a music app is
@@ -96,8 +98,7 @@ class MusicCard(private val root: View) {
             art.setPadding(0, 0, 0, 0)
             art.setImageBitmap(bitmap)
         } else {
-            val pad = (40 * root.resources.displayMetrics.density).toInt()
-            art.setPadding(pad, pad, pad, pad)
+            art.setPadding(notePadding, notePadding, notePadding, notePadding)
             art.setImageResource(R.drawable.ic_note)
         }
     }

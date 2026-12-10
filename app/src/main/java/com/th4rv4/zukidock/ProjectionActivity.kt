@@ -32,10 +32,17 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private var surface: Surface? = null
     private var decoder: VideoDecoder? = null
     private var geometry: Geometry? = null
+    /** The tall card for the full-height media card, the compact one for the short one. */
+    private lateinit var fullView: View
+    private lateinit var compactView: View
+    private lateinit var fullCard: MusicCard
+    private lateinit var compactCard: MusicCard
+    /** The card in use for Android Auto's current layout. */
     private lateinit var musicView: View
     private lateinit var music: MusicCard
     private val onMediaChanged: () -> Unit = {
-        music.update(Dock.media)
+        fullCard.update(Dock.media)
+        compactCard.update(Dock.media)
         main.removeCallbacks(watchPanel)
         if (Dock.media.active) main.post(watchPanel)
     }
@@ -64,11 +71,16 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         view = TextureView(this)
         view.surfaceTextureListener = this
         view.setOnTouchListener { _, e -> onTouch(e); true }
-        musicView = layoutInflater.inflate(R.layout.music_card, null)
-        music = MusicCard(musicView)
+        fullView = layoutInflater.inflate(R.layout.music_card, null)
+        compactView = layoutInflater.inflate(R.layout.music_card_compact, null)
+        fullCard = MusicCard(fullView)
+        compactCard = MusicCard(compactView)
+        musicView = fullView
+        music = fullCard
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            addView(musicView, FrameLayout.LayoutParams(0, 0))
+            addView(fullView, FrameLayout.LayoutParams(0, 0))
+            addView(compactView, FrameLayout.LayoutParams(0, 0))
             addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
                 val g = geometry
                 if (g != null && r - l > 0 && b - t > 0) layout = AaLayout(g, r - l, b - t)
@@ -90,7 +102,8 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         Dock.unlisten(onDockChanged)
         Dock.unlistenMedia(onMediaChanged)
         main.removeCallbacks(watchPanel)
-        music.stop()
+        fullCard.stop()
+        compactCard.stop()
         super.onStop()
     }
 
@@ -151,8 +164,20 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
      * of pixels larger on every side so Android Auto's edge never peeks out from under it.
      */
     private fun placeMusicCard(box: AaLayout.Box, l: AaLayout) {
+        // A tall card gets the full layout; the short one under a Maps suggestion card gets the
+        // compact layout.
+        val compact = box.height < box.width * 1.15f
+        val (useView, useCard, refDp) =
+            if (compact) Triple(compactView, compactCard, REF_COMPACT_HEIGHT_DP) else Triple(fullView, fullCard, REF_CARD_HEIGHT_DP)
+        if (useCard !== music) {
+            val showing = music.panelIsMedia
+            music.panelIsMedia = false
+            musicView = useView
+            music = useCard
+            music.panelIsMedia = showing
+        }
         val bleed = Math.round(2 * view.width / 2340f).coerceAtLeast(1)
-        val scale = box.height / (REF_CARD_HEIGHT_DP * resources.displayMetrics.density)
+        val scale = box.height / (refDp * resources.displayMetrics.density)
         val lp = musicView.layoutParams as FrameLayout.LayoutParams
         lp.leftMargin = Math.round(box.left) - bleed
         lp.topMargin = Math.round(box.top) - bleed
@@ -165,8 +190,8 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         (musicView.background?.mutate() as? android.graphics.drawable.GradientDrawable)
             ?.cornerRadius = l.cornerRadius / scale
         musicView.layoutParams = lp
-        Log.i("Projection: Android Auto's left panel is at ${box.left.toInt()},${box.top.toInt()} " +
-            "${box.width.toInt()}x${box.height.toInt()}; card scaled ${"%.2f".format(scale)}")
+        Log.i("Projection: Android Auto's media card is at ${box.left.toInt()},${box.top.toInt()} " +
+            "${box.width.toInt()}x${box.height.toInt()}; ${if (compact) "compact" else "full"} card scaled ${"%.2f".format(scale)}")
     }
 
     /**
@@ -221,7 +246,30 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
             ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { sample = it }
         // getBitmap gives the whole video frame, margins included, without our crop.
         view.getBitmap(bmp)
-        val found = l.findPanel(w, h) { x, y -> bmp.getPixel(x, y) } ?: return false
+        val cards = l.findCards(w, h) { x, y -> bmp.getPixel(x, y) }
+        fun lum(pt: FloatArray): Int {
+            val q = l.toFrame(pt[0], pt[1], w, h)
+            val c = bmp.getPixel(q[0], q[1])
+            return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+        }
+        // The media card is the one with the page dots: one bright, one dim, darker card
+        // between them. A Maps suggestion card or a map has none.
+        var dotA = 0
+        var dotB = 0
+        var between = 0
+        val found = cards.lastOrNull { card ->
+            val (a, b) = l.dots(card)
+            dotA = lum(a)
+            dotB = lum(b)
+            between = lum(floatArrayOf((a[0] + b[0]) / 2, a[1]))
+            val bright = maxOf(dotA, dotB)
+            val dim = minOf(dotA, dotB)
+            bright > 190 && dim < bright - 40 && dim > between + 20
+        }
+        if (found == null) {
+            if (music.panelIsMedia) Log.i("Projection: no media card in the left column (${cards.size} cards)")
+            return false
+        }
         // Android Auto animates its panels when the layout changes. While the panel is moving,
         // the card stays hidden; it is placed and shown once the panel has held still for a
         // moment, so it never jumps around mid-animation.
@@ -240,28 +288,15 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         panelCandidate = found
         val p = panel ?: return null
-
-        fun lum(pt: FloatArray): Int {
-            val q = l.toFrame(pt[0], pt[1], w, h)
-            val c = bmp.getPixel(q[0], q[1])
-            return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
-        }
-        val (a, b) = l.dots(p)
-        val dotA = lum(a)
-        val dotB = lum(b)
-        val between = lum(floatArrayOf((a[0] + b[0]) / 2, a[1]))
-        val bright = maxOf(dotA, dotB)
-        val dim = minOf(dotA, dotB)
-        val dots = bright > 190 && dim < bright - 40 && dim > between + 20
         // The left dot lit means the card is on its player page, which has the app icon.
-        if (dots && dotA > dotB && Dock.media.song != iconSong) {
+        if (dotA > dotB && Dock.media.song != iconSong) {
             iconSong = Dock.media.song
-            music.setAppIcon(appIcon(l, p))
+            val icon = appIcon(l, p)
+            fullCard.setAppIcon(icon)
+            compactCard.setAppIcon(icon)
         }
-        if (dots != music.panelIsMedia) {
-            Log.i("Projection: panel check dots=$dots (dotA=$dotA dotB=$dotB between=$between)")
-        }
-        return dots
+        if (!music.panelIsMedia) Log.i("Projection: media card found (dotA=$dotA dotB=$dotB between=$between)")
+        return true
     }
 
     private fun close(x: AaLayout.Box, y: AaLayout.Box) =
@@ -332,6 +367,8 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     companion object {
         /** Our card's layout height in dp before it is scaled to Android Auto's panel. */
         private const val REF_CARD_HEIGHT_DP = 398f
+        /** The same for the compact card, which matches Android Auto's shorter media card. */
+        private const val REF_COMPACT_HEIGHT_DP = 232f
         private const val ICON_PX = 96
         private const val CHECK_MS = 500L
         private const val FAST_CHECK_MS = 150L
