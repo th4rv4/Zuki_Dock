@@ -105,11 +105,11 @@
 
         <ImageButton
             android:id="@+id/music_prev"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
             android:background="@drawable/round_press"
             android:contentDescription="Previous"
-            android:padding="12dp"
+            android:padding="15dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_prev" />
 
@@ -120,11 +120,11 @@
 
         <ImageButton
             android:id="@+id/music_play"
-            android:layout_width="62dp"
-            android:layout_height="62dp"
+            android:layout_width="80dp"
+            android:layout_height="80dp"
             android:background="@drawable/play_bg"
             android:contentDescription="Play or pause"
-            android:padding="16dp"
+            android:padding="22dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_pause" />
 
@@ -135,11 +135,11 @@
 
         <ImageButton
             android:id="@+id/music_next"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
             android:background="@drawable/round_press"
             android:contentDescription="Next"
-            android:padding="12dp"
+            android:padding="15dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_next" />
     </LinearLayout>
