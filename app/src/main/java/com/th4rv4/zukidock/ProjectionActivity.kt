@@ -244,11 +244,13 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         val vh = view.height.toFloat().coerceAtLeast(1f)
         val pointers = ArrayList<IntArray>(e.pointerCount)
         for (i in 0 until e.pointerCount) {
-            val x = g.marginWidth / 2f + e.getX(i) * g.contentWidth / vw
-            val y = g.marginHeight / 2f + e.getY(i) * g.contentHeight / vh
+            // Android Auto reads touches in its content area, which starts after the margin, so
+            // the screen maps straight onto it.
+            val x = e.getX(i) * g.contentWidth / vw
+            val y = e.getY(i) * g.contentHeight / vh
             pointers += intArrayOf(
-                x.toInt().coerceIn(0, g.videoWidth - 1),
-                y.toInt().coerceIn(0, g.videoHeight - 1),
+                x.toInt().coerceIn(0, g.contentWidth - 1),
+                y.toInt().coerceIn(0, g.contentHeight - 1),
                 e.getPointerId(i),
             )
         }

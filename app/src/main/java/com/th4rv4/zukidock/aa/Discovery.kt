@@ -46,9 +46,10 @@ object Discovery {
                 for (key in intArrayOf(Aa.KEY_PLAY_PAUSE, Aa.KEY_NEXT, Aa.KEY_PREVIOUS, Aa.KEY_PLAY, Aa.KEY_PAUSE)) {
                     varint(1, key)
                 }
+                // Touches are in Android Auto's content area, without the cropped margins.
                 message(2) {
-                    varint(1, g.videoWidth)
-                    varint(2, g.videoHeight)
+                    varint(1, g.contentWidth)
+                    varint(2, g.contentHeight)
                 }
             }
         }
