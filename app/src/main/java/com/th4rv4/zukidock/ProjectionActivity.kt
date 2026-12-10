@@ -51,6 +51,7 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     /** Android Auto's left panel, once found twice in the same place. */
     private var panel: AaLayout.Box? = null
     private var panelCandidate: AaLayout.Box? = null
+    private var candidateSinceMs = 0L
 
     private val onDockChanged: () -> Unit = {
         if (Dock.state != Dock.State.RUNNING) finish()
@@ -221,13 +222,23 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         // getBitmap gives the whole video frame, margins included, without our crop.
         view.getBitmap(bmp)
         val found = l.findPanel(w, h) { x, y -> bmp.getPixel(x, y) } ?: return false
-        // Only move the card once the panel has been found twice in the same place.
-        val candidate = panelCandidate
-        panelCandidate = found
-        if (candidate != null && close(candidate, found) && (panel == null || !close(panel!!, found))) {
+        // Android Auto animates its panels when the layout changes. While the panel is moving,
+        // the card stays hidden; it is placed and shown once the panel has held still for a
+        // moment, so it never jumps around mid-animation.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val current = panel
+        if (current == null || !close(current, found)) {
+            val candidate = panelCandidate
+            if (candidate == null || !close(candidate, found)) {
+                panelCandidate = found
+                candidateSinceMs = now
+                return false
+            }
+            if (now - candidateSinceMs < PANEL_STILL_MS) return false
             panel = found
             placeMusicCard(found, l)
         }
+        panelCandidate = found
         val p = panel ?: return null
 
         fun lum(pt: FloatArray): Int {
@@ -325,6 +336,8 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         private const val CHECK_MS = 500L
         private const val FAST_CHECK_MS = 150L
         private const val FAST_WINDOW_MS = 3_000L
+        /** How long Android Auto's panel must hold still before the card is placed on it. */
+        private const val PANEL_STILL_MS = 400L
     }
 
     private fun hideSystemBars() {
