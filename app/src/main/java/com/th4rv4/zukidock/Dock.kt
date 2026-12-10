@@ -53,6 +53,9 @@ object Dock {
     private val mediaListeners = LinkedHashSet<() -> Unit>()
     private var lastEndMs = 0L
     private var pendingConnect: Runnable? = null
+    /** Connect again as soon as the current session has ended (a new screen size). */
+    private var reconnectAfterEnd = false
+    private var appContext: Context? = null
 
     fun listen(l: () -> Unit) { listeners += l }
     fun unlisten(l: () -> Unit) { listeners -= l }
@@ -68,6 +71,7 @@ object Dock {
     fun connect(context: Context, ip: String, reason: String) {
         if (busy) return
         val app = context.applicationContext
+        appContext = app
         autoConnectSpent = true
         openWhenReady = true
         lastEnd = null
@@ -145,6 +149,31 @@ object Dock {
         }
     }
 
+    /** Android Auto's screen size choices: the density the dock announces. */
+    val SIZE_DENSITIES = intArrayOf(200, 240, 280, 320)
+    val SIZE_NAMES = intArrayOf(R.string.size_smaller, R.string.size_default, R.string.size_larger, R.string.size_largest)
+    private const val DEFAULT_SIZE = 1
+
+    fun sizeIndex(context: Context): Int =
+        prefs(context).getInt(KEY_SIZE, DEFAULT_SIZE).coerceIn(0, SIZE_DENSITIES.size - 1)
+
+    /**
+     * Moves to the next screen size. Android Auto only reads the size when it connects, so a
+     * running session is ended and started again straight away.
+     */
+    fun nextSize(context: Context) {
+        val next = (sizeIndex(context) + 1) % SIZE_DENSITIES.size
+        prefs(context).edit().putInt(KEY_SIZE, next).apply()
+        Log.i("Dock: screen size now ${SIZE_DENSITIES[next]}")
+        if (session != null) {
+            reconnectAfterEnd = true
+            session?.stop()
+        }
+        notifyChanged()
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     private fun onSessionEnded(end: Session.End) {
         session = null
         videoReady = false
@@ -154,6 +183,12 @@ object Dock {
         lastEndMs = SystemClock.elapsedRealtime()
         state = State.ENDED
         notifyChanged()
+        if (reconnectAfterEnd) {
+            reconnectAfterEnd = false
+            val app = appContext
+            val ip = phoneIp
+            if (app != null && ip != null) connect(app, ip, "new screen size")
+        }
     }
 
     private fun notifyChanged() {
@@ -165,10 +200,10 @@ object Dock {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         dm.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
-        return Geometry.forScreen(metrics.widthPixels, metrics.heightPixels, DENSITY)
+        return Geometry.forScreen(metrics.widthPixels, metrics.heightPixels, SIZE_DENSITIES[sizeIndex(context)])
     }
 
     private const val PHONE_SETTLE_MS = 4_000L
-    /** Android Auto's UI scale. Higher draws everything bigger. */
-    private const val DENSITY = 240
+    private const val PREFS = "zukidock"
+    private const val KEY_SIZE = "screen_size"
 }

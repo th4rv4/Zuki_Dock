@@ -29,6 +29,7 @@ class HomeActivity : Activity() {
     private lateinit var primary: Button
     private lateinit var secondary: Button
     private lateinit var autoConnectValue: TextView
+    private lateinit var sizeValue: TextView
 
     private val autoConnectOn get() = prefs.getBoolean(KEY_AUTO_CONNECT, true)
 
@@ -61,6 +62,13 @@ class HomeActivity : Activity() {
         primary = findViewById(R.id.primary)
         secondary = findViewById(R.id.secondary)
         autoConnectValue = findViewById(R.id.auto_connect_value)
+        sizeValue = findViewById(R.id.screen_size_value)
+        findViewById<View>(R.id.screen_size).setOnClickListener {
+            val restarting = Dock.session != null
+            Dock.nextSize(this)
+            if (restarting) android.widget.Toast.makeText(this, R.string.size_applying, android.widget.Toast.LENGTH_SHORT).show()
+            render()
+        }
         findViewById<View>(R.id.auto_connect).setOnClickListener {
             prefs.edit().putBoolean(KEY_AUTO_CONNECT, !autoConnectOn).apply()
             render()
@@ -109,6 +117,7 @@ class HomeActivity : Activity() {
         val ip = phoneIp
         autoConnectValue.setText(if (autoConnectOn) R.string.auto_connect_on else R.string.auto_connect_off)
         autoConnectValue.setTextColor(if (autoConnectOn) GREEN else GREY)
+        sizeValue.setText(Dock.SIZE_NAMES[Dock.sizeIndex(this)])
         secondary.visibility = View.GONE
 
         when {
