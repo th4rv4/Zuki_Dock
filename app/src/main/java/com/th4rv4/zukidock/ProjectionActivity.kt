@@ -2,10 +2,14 @@ package com.th4rv4.zukidock
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
@@ -29,7 +33,14 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private var geometry: Geometry? = null
     private lateinit var musicView: View
     private lateinit var music: MusicCard
-    private val onMediaChanged: () -> Unit = { music.update(Dock.media) }
+    private val onMediaChanged: () -> Unit = {
+        music.update(Dock.media)
+        main.removeCallbacks(watchPanel)
+        if (Dock.media.active) main.post(watchPanel)
+    }
+    private val main = Handler(Looper.getMainLooper())
+    private var sample: Bitmap? = null
+    private var mediaVotes = 0
 
     private val onDockChanged: () -> Unit = {
         if (Dock.state != Dock.State.RUNNING) finish()
@@ -55,13 +66,14 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         super.onStart()
         Dock.listen(onDockChanged)
         Dock.listenMedia(onMediaChanged)
-        music.update(Dock.media)
+        onMediaChanged()
         if (Dock.state != Dock.State.RUNNING) finish()
     }
 
     override fun onStop() {
         Dock.unlisten(onDockChanged)
         Dock.unlistenMedia(onMediaChanged)
+        main.removeCallbacks(watchPanel)
         music.stop()
         super.onStop()
     }
@@ -135,6 +147,58 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         musicView.post { musicView.layoutParams = lp }
     }
 
+    /**
+     * Looks at Android Auto's picture under our card about once a second to tell whether its
+     * media card is there. The media card has two page dots in its top right corner, one white
+     * and one dim; a map in that panel doesn't. Two readings in a row are
+     * needed to switch, so a passing frame can't make the card flicker.
+     */
+    private val watchPanel = object : Runnable {
+        override fun run() {
+            if (!Dock.media.active) return
+            val isMedia = mediaCardShowing()
+            if (isMedia != null) {
+                mediaVotes = if (isMedia) (mediaVotes + 1).coerceAtLeast(1) else (mediaVotes - 1).coerceAtMost(-1)
+                if (mediaVotes >= 2 && !music.panelIsMedia) {
+                    Log.i("Projection: Android Auto's media card is back in the left panel; showing our card")
+                    music.panelIsMedia = true
+                } else if (mediaVotes <= -2 && music.panelIsMedia) {
+                    Log.i("Projection: something else is in the left panel (a music app is open on the big area); hiding our card")
+                    music.panelIsMedia = false
+                }
+            }
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    /** True if the page dots of Android Auto's media card are visible, null if we can't tell yet. */
+    private fun mediaCardShowing(): Boolean? {
+        val w = view.width / 2
+        val h = view.height / 2
+        if (w <= 0 || h <= 0 || !view.isAvailable) return null
+        val bmp = sample?.takeIf { it.width == w && it.height == h }
+            ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { sample = it }
+        view.getBitmap(bmp)
+        fun lum(fx: Float, fy: Float): Int {
+            val c = bmp.getPixel((fx * w).toInt().coerceIn(0, w - 1), (fy * h).toInt().coerceIn(0, h - 1))
+            return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+        }
+        val dotA = lum(DOT_A_X, DOT_Y)
+        val dotB = lum(DOT_B_X, DOT_Y)
+        val between = lum((DOT_A_X + DOT_B_X) / 2, DOT_Y)
+        val left = lum(DOT_A_X - DOT_GAP, DOT_Y)
+        val right = lum(DOT_B_X + DOT_GAP, DOT_Y)
+        // One bright dot, one dim dot, and darker card between them. The card behind can be album
+        // art, so only the gap between the dots is compared, not the wider background.
+        val bright = maxOf(dotA, dotB)
+        val dim = minOf(dotA, dotB)
+        val dots = bright > 190 && dim < bright - 40 && dim > between + 20
+        if (dots != music.panelIsMedia) {
+            Log.i("Projection: panel check dots=$dots (dotA=$dotA dotB=$dotB between=$between left=$left right=$right)")
+        }
+        return dots
+    }
+
     // ---- Touch ----
 
     private fun onTouch(e: MotionEvent) {
@@ -171,6 +235,14 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         private const val CARD_TOP = 0.0169f
         private const val CARD_WIDTH = 0.3203f
         private const val CARD_HEIGHT = 0.9662f
+
+        // The two page dots in the media card's top right corner, measured from the same
+        // screenshots (1280x591 scale: dots at 372,37 and 390,37), and how far either side of
+        // them the plain background is read.
+        private const val DOT_A_X = 0.2906f
+        private const val DOT_B_X = 0.3047f
+        private const val DOT_Y = 0.0626f
+        private const val DOT_GAP = 0.0141f
     }
 
     private fun hideSystemBars() {

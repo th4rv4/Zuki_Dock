@@ -34,6 +34,18 @@ class MusicCard(private val root: View) {
     private var positionAtMs = 0L
     private var shownArt: ByteArray? = null
 
+    /**
+     * Whether Android Auto's media card is what sits in that panel right now. When a music app is
+     * open on the big area, Android Auto moves the map into this panel, and the card must not
+     * cover it.
+     */
+    var panelIsMedia = true
+        set(value) {
+            if (field == value) return
+            field = value
+            update(media)
+        }
+
     private val tick = object : Runnable {
         override fun run() {
             showPosition()
@@ -52,8 +64,9 @@ class MusicCard(private val root: View) {
     fun update(m: Session.Media) {
         if (m.positionSeconds != media.positionSeconds || m.state != media.state) positionAtMs = SystemClock.elapsedRealtime()
         media = m
-        root.visibility = if (m.active) View.VISIBLE else View.GONE
-        if (!m.active) {
+        val show = m.active && panelIsMedia
+        root.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) {
             main.removeCallbacks(tick)
             return
         }
