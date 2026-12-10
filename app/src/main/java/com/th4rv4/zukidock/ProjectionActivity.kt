@@ -18,6 +18,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import com.th4rv4.zukidock.aa.AaLayout
 import com.th4rv4.zukidock.aa.Geometry
 import com.th4rv4.zukidock.aa.VideoDecoder
 
@@ -45,6 +46,11 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private var fastUntilMs = 0L
     /** The song whose app icon we last took from Android Auto's card. */
     private var iconSong: String? = null
+    /** Reads Android Auto's layout from its picture; set once the screen has a size. */
+    private var layout: AaLayout? = null
+    /** Android Auto's left panel, once found twice in the same place. */
+    private var panel: AaLayout.Box? = null
+    private var panelCandidate: AaLayout.Box? = null
 
     private val onDockChanged: () -> Unit = {
         if (Dock.state != Dock.State.RUNNING) finish()
@@ -62,7 +68,10 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(musicView, FrameLayout.LayoutParams(0, 0))
-            addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> placeMusicCard(r - l, b - t) }
+            addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+                val g = geometry
+                if (g != null && r - l > 0 && b - t > 0) layout = AaLayout(g, r - l, b - t)
+            }
         })
     }
 
@@ -70,6 +79,8 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         super.onStart()
         Dock.listen(onDockChanged)
         Dock.listenMedia(onMediaChanged)
+        // Check quickly at first, so the card appears soon after Android Auto does.
+        fastUntilMs = android.os.SystemClock.elapsedRealtime() + FAST_WINDOW_MS
         onMediaChanged()
         if (Dock.state != Dock.State.RUNNING) finish()
     }
@@ -133,29 +144,28 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     /**
-     * Puts our music card exactly over Android Auto's media card: the left panel of its layout,
-     * measured on this screen as a share of its width and height.
+     * Puts our music card exactly over Android Auto's left panel, as found in its picture. The
+     * card is laid out at a reference size and scaled to the panel, so its text and buttons stay
+     * in proportion to Android Auto's whatever the screen size setting, and it is drawn a couple
+     * of pixels larger on every side so Android Auto's edge never peeks out from under it.
      */
-    private fun placeMusicCard(width: Int, height: Int) {
-        if (width <= 0 || height <= 0) return
+    private fun placeMusicCard(box: AaLayout.Box, l: AaLayout) {
+        val bleed = Math.round(2 * view.width / 2340f).coerceAtLeast(1)
+        val scale = box.height / (REF_CARD_HEIGHT_DP * resources.displayMetrics.density)
         val lp = musicView.layoutParams as FrameLayout.LayoutParams
-        // A couple of pixels larger on every side, so Android Auto's card edge never peeks out
-        // from under ours.
-        val bleed = Math.round(2 * width / 2340f).coerceAtLeast(1)
-        val left = Math.round(width * CARD_LEFT) - bleed
-        val top = Math.round(height * CARD_TOP) - bleed
-        val w = Math.round(width * CARD_WIDTH) + 2 * bleed
-        val h = Math.round(height * CARD_HEIGHT) + 2 * bleed
-        // Android Auto's corners are part of its layout, not this phone's display size setting,
-        // so match them in screen pixels too (44 px on a 2340 px wide screen).
+        lp.leftMargin = Math.round(box.left) - bleed
+        lp.topMargin = Math.round(box.top) - bleed
+        lp.width = Math.round((box.width + 2 * bleed) / scale)
+        lp.height = Math.round((box.height + 2 * bleed) / scale)
+        musicView.pivotX = 0f
+        musicView.pivotY = 0f
+        musicView.scaleX = scale
+        musicView.scaleY = scale
         (musicView.background?.mutate() as? android.graphics.drawable.GradientDrawable)
-            ?.cornerRadius = 44f * width / 2340
-        if (lp.leftMargin == left && lp.topMargin == top && lp.width == w && lp.height == h) return
-        lp.leftMargin = left
-        lp.topMargin = top
-        lp.width = w
-        lp.height = h
-        musicView.post { musicView.layoutParams = lp }
+            ?.cornerRadius = l.cornerRadius / scale
+        musicView.layoutParams = lp
+        Log.i("Projection: Android Auto's left panel is at ${box.left.toInt()},${box.top.toInt()} " +
+            "${box.width.toInt()}x${box.height.toInt()}; card scaled ${"%.2f".format(scale)}")
     }
 
     /**
@@ -196,58 +206,70 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         main.postDelayed(watchPanel, FAST_CHECK_MS)
     }
 
-    /** True if the page dots of Android Auto's media card are visible, null if we can't tell yet. */
+    /**
+     * True if Android Auto's media card is in the left panel, null if we can't tell yet.
+     * Finds the panel first, then looks for the media card's page dots in its top right corner:
+     * one bright, one dim, darker card between them. A map in that panel has no dots.
+     */
     private fun mediaCardShowing(): Boolean? {
+        val l = layout ?: return null
         val w = view.width / 2
         val h = view.height / 2
         if (w <= 0 || h <= 0 || !view.isAvailable) return null
         val bmp = sample?.takeIf { it.width == w && it.height == h }
             ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { sample = it }
-        val g = geometry ?: return null
-        // getBitmap gives the whole video frame, margins included, without our crop. Turn a
-        // position on screen into the same position in the frame.
+        // getBitmap gives the whole video frame, margins included, without our crop.
         view.getBitmap(bmp)
-        fun lum(fx: Float, fy: Float): Int {
-            val vx = (g.marginWidth / 2f + fx * g.contentWidth) / g.videoWidth
-            val vy = (g.marginHeight / 2f + fy * g.contentHeight) / g.videoHeight
-            val c = bmp.getPixel((vx * w).toInt().coerceIn(0, w - 1), (vy * h).toInt().coerceIn(0, h - 1))
+        val found = l.findPanel(w, h) { x, y -> bmp.getPixel(x, y) } ?: return false
+        // Only move the card once the panel has been found twice in the same place.
+        val candidate = panelCandidate
+        panelCandidate = found
+        if (candidate != null && close(candidate, found) && (panel == null || !close(panel!!, found))) {
+            panel = found
+            placeMusicCard(found, l)
+        }
+        val p = panel ?: return null
+
+        fun lum(pt: FloatArray): Int {
+            val q = l.toFrame(pt[0], pt[1], w, h)
+            val c = bmp.getPixel(q[0], q[1])
             return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
         }
-        val dotA = lum(DOT_A_X, DOT_Y)
-        val dotB = lum(DOT_B_X, DOT_Y)
-        val between = lum((DOT_A_X + DOT_B_X) / 2, DOT_Y)
-        val left = lum(DOT_A_X - DOT_GAP, DOT_Y)
-        val right = lum(DOT_B_X + DOT_GAP, DOT_Y)
-        // One bright dot, one dim dot, and darker card between them. The card behind can be album
-        // art, so only the gap between the dots is compared, not the wider background.
+        val (a, b) = l.dots(p)
+        val dotA = lum(a)
+        val dotB = lum(b)
+        val between = lum(floatArrayOf((a[0] + b[0]) / 2, a[1]))
         val bright = maxOf(dotA, dotB)
         val dim = minOf(dotA, dotB)
         val dots = bright > 190 && dim < bright - 40 && dim > between + 20
         // The left dot lit means the card is on its player page, which has the app icon.
         if (dots && dotA > dotB && Dock.media.song != iconSong) {
             iconSong = Dock.media.song
-            music.setAppIcon(appIcon(g))
+            music.setAppIcon(appIcon(l, p))
         }
         if (dots != music.panelIsMedia) {
-            Log.i("Projection: panel check dots=$dots (dotA=$dotA dotB=$dotB between=$between left=$left right=$right)")
+            Log.i("Projection: panel check dots=$dots (dotA=$dotA dotB=$dotB between=$between)")
         }
         return dots
     }
+
+    private fun close(x: AaLayout.Box, y: AaLayout.Box) =
+        Math.abs(x.left - y.left) < 4 && Math.abs(x.top - y.top) < 4 &&
+            Math.abs(x.right - y.right) < 4 && Math.abs(x.bottom - y.bottom) < 4
 
     /**
      * Copies the music app's icon from the top left corner of Android Auto's media card, at
      * full resolution, so our card shows the same icon in the same place. Android Auto tints it
      * to suit the album art, so it is taken again for each song.
      */
-    private fun appIcon(g: Geometry): Bitmap? {
+    private fun appIcon(l: AaLayout, p: AaLayout.Box): Bitmap? {
         val full = view.getBitmap(view.width, view.height) ?: return null
         return try {
-            fun px(fx: Float) = ((g.marginWidth / 2f + fx * g.contentWidth) / g.videoWidth * full.width).toInt()
-            fun py(fy: Float) = ((g.marginHeight / 2f + fy * g.contentHeight) / g.videoHeight * full.height).toInt()
-            val l = px(ICON_LEFT); val t = py(ICON_TOP)
-            val r = px(ICON_LEFT + ICON_W); val b = py(ICON_TOP + ICON_H)
-            if (r <= l || b <= t || r > full.width || b > full.height) return null
-            val crop = Bitmap.createBitmap(full, l, t, r - l, b - t)
+            val box = l.icon(p)
+            val tl = l.toFrame(box.left, box.top, full.width, full.height)
+            val br = l.toFrame(box.right, box.bottom, full.width, full.height)
+            if (br[0] <= tl[0] || br[1] <= tl[1]) return null
+            val crop = Bitmap.createBitmap(full, tl[0], tl[1], br[0] - tl[0] + 1, br[1] - tl[1] + 1)
             // The frame is squeezed vertically before our crop; scaling to a square undoes that.
             Bitmap.createScaledBitmap(crop, ICON_PX, ICON_PX, true)
         } catch (e: Exception) {
@@ -266,8 +288,9 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         if (e.actionMasked == MotionEvent.ACTION_UP && e.pointerCount == 1) {
             // Our card takes its own taps, so a tap reaching the picture on the left means the map
             // is there; and the side bar on the right switches apps.
-            val fx = e.x / view.width.coerceAtLeast(1)
-            if (fx > RAIL_X || fx < CARD_LEFT + CARD_WIDTH) layoutMayChange()
+            val l = layout
+            val p = panel
+            if (l != null && (e.x > l.railLeft || (p != null && e.x <= p.right))) layoutMayChange()
         }
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> 0
@@ -296,30 +319,9 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     companion object {
-        // Android Auto's media card on this screen, as shares of the screen (measured from a
-        // 2340x1080 screenshot: 750x1044 px starting at 18,18).
-        private const val CARD_LEFT = 18f / 2340
-        private const val CARD_TOP = 18f / 1080
-        private const val CARD_WIDTH = 750f / 2340
-        private const val CARD_HEIGHT = 1044f / 1080
-
-        // The two page dots in the media card's top right corner, measured from the same
-        // screenshots (1280x591 scale: dots at 372,37 and 390,37), and how far either side of
-        // them the plain background is read.
-        private const val DOT_A_X = 0.2906f
-        private const val DOT_B_X = 0.3047f
-        private const val DOT_Y = 0.0626f
-        private const val DOT_GAP = 0.0141f
-
-        // The app icon in the media card's top left corner (2340x1080 screenshot: 49,49 to 89,89).
-        private const val ICON_LEFT = 0.02094f
-        private const val ICON_TOP = 0.04537f
-        private const val ICON_W = 0.01709f
-        private const val ICON_H = 0.03704f
+        /** Our card's layout height in dp before it is scaled to Android Auto's panel. */
+        private const val REF_CARD_HEIGHT_DP = 398f
         private const val ICON_PX = 96
-
-        /** Android Auto's side bar of apps starts here, as a share of the screen width. */
-        private const val RAIL_X = 0.935f
         private const val CHECK_MS = 500L
         private const val FAST_CHECK_MS = 150L
         private const val FAST_WINDOW_MS = 3_000L

@@ -40,7 +40,7 @@ class MusicCard(private val root: View) {
      * open on the big area, Android Auto moves the map into this panel, and the card must not
      * cover it.
      */
-    var panelIsMedia = true
+    var panelIsMedia = false
         set(value) {
             if (field == value) return
             field = value
