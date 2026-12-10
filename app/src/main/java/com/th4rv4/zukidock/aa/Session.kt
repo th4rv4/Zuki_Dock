@@ -65,6 +65,9 @@ class Session(
     @Volatile var videoSink: VideoSink? = null
         private set
     @Volatile private var surfaceReady = false
+    /** The phone's last SPS/PPS, replayed to a new decoder when the screen comes back. */
+    @Volatile private var codecConfig: ByteArray? = null
+    @Volatile private var replayCodecConfig = false
     @Volatile private var sendFailed: End? = null
 
     private val sendThread = HandlerThread("aa-send").apply { start() }
@@ -91,6 +94,7 @@ class Session(
 
     /** The projection screen gained or lost its surface. Video only flows while it is shown. */
     fun setVideoSink(sink: VideoSink?) {
+        replayCodecConfig = sink != null && codecConfig != null
         videoSink = sink
         surfaceReady = sink != null
         if (videoSetUp) sendVideoFocus(surfaceReady)
@@ -332,11 +336,20 @@ class Session(
     private fun onVideo(type: Int, msg: ByteArray, size: Int) {
         when (type) {
             Aa.MEDIA_DATA -> {
+                val sink = videoSink
+                if (sink != null && replayCodecConfig) {
+                    replayCodecConfig = false
+                    codecConfig?.let { sink.onCodecConfig(it, 0, it.size) }
+                }
                 // Type, then an 8-byte timestamp in microseconds, then H.264.
-                if (size > 10) videoSink?.onFrame(msg, 10, size - 10, u64(msg, 2))
+                if (size > 10) sink?.onFrame(msg, 10, size - 10, u64(msg, 2))
                 ackVideo()
             }
-            Aa.MEDIA_CODEC_CONFIG -> videoSink?.onCodecConfig(msg, 2, size - 2)
+            Aa.MEDIA_CODEC_CONFIG -> {
+                codecConfig = msg.copyOfRange(2, size)
+                replayCodecConfig = false
+                videoSink?.onCodecConfig(msg, 2, size - 2)
+            }
             Aa.MEDIA_SETUP -> {
                 Log.i("Session: video setup, codec ${ProtoReader.of(msg, 2, size - 2).int(1)}")
                 sendConfig(Aa.CH_VIDEO, VIDEO_MAX_UNACKED)

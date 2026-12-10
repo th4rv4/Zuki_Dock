@@ -42,6 +42,8 @@ object Dock {
     /** The phone seen at the last hotspot check, so a rejoin can be told apart. */
     var lastSeenPhone: String? = null
     var hotspotSeenBefore = false
+    /** Open the Android Auto screen by itself once video is ready, after a connect. */
+    var openWhenReady = false
 
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -61,6 +63,7 @@ object Dock {
         if (busy) return
         val app = context.applicationContext
         autoConnectSpent = true
+        openWhenReady = true
         lastEnd = null
         phoneIp = ip
         state = State.CONNECTING

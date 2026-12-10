@@ -41,7 +41,13 @@ class HomeActivity : Activity() {
         }
     }
 
-    private val onDockChanged: () -> Unit = { render() }
+    private val onDockChanged: () -> Unit = {
+        render()
+        if (Dock.videoReady && Dock.openWhenReady) {
+            Dock.openWhenReady = false
+            openProjection()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +70,7 @@ class HomeActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Dock.listen(onDockChanged)
+        onDockChanged()
         main.post(poll)
     }
 
@@ -89,6 +96,10 @@ class HomeActivity : Activity() {
         Dock.connect(this, ip, "auto connect")
     }
 
+    private fun openProjection() {
+        startActivity(Intent(this, ProjectionActivity::class.java))
+    }
+
     private fun connect() {
         val ip = phoneIp ?: return
         Dock.connect(this, ip, "tapped Start")
@@ -108,7 +119,7 @@ class HomeActivity : Activity() {
                 step(stepAa, R.string.step_ok, GREEN)
                 primary.setText(R.string.btn_open)
                 primary.isEnabled = Dock.videoReady
-                primary.setOnClickListener { Log.i("Home: Open tapped (the Android Auto screen comes next)") }
+                primary.setOnClickListener { openProjection() }
                 secondary(R.string.btn_disconnect) { Dock.disconnect() }
             }
             Dock.state == Dock.State.CONNECTING -> {
