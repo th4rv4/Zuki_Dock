@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zuki Dock</string>
+    <string name="step_hotspot">Hotspot</string>
+    <string name="step_android_auto">Android Auto</string>
+    <string name="chip_routes">Routes</string>
+    <string name="chip_routes_value">Car</string>
+    <string name="chip_music">Music</string>
+    <string name="chip_music_value">On Phone</string>
+    <string name="chip_auto_connect">Auto Connect</string>
+    <string name="auto_connect_on">On</string>
+    <string name="auto_connect_off">Off</string>
+
+    <string name="state_no_wifi">Looking For Phone</string>
+    <string name="state_ready">Ready To Connect</string>
+    <string name="state_connecting">Connecting</string>
+    <string name="state_connected">Connected</string>
+    <string name="state_failed">Couldn\'t Connect</string>
+
+    <string name="title_no_wifi">Join Your Phone\'s Hotspot</string>
+    <string name="title_ready">Phone Found</string>
+    <string name="title_connecting">Starting Android Auto</string>
+    <string name="title_connected">Android Auto Is Running</string>
+    <string name="title_failed">Phone Didn\'t Answer</string>
+
+    <string name="sub_no_wifi">Turn on the hotspot on your phone, then connect this phone to it.</string>
+    <string name="sub_ready">On the phone\'s hotspot · %1$s</string>
+    <string name="sub_connecting">Talking to Android Auto at %1$s</string>
+    <string name="sub_connected">Connected to %1$s</string>
+    <string name="sub_failed">%1$s</string>
+
+    <string name="step_waiting">● Waiting</string>
+    <string name="step_ok">● Connected</string>
+    <string name="step_starting">● Starting</string>
+    <string name="step_failed">● No Answer</string>
+
+    <string name="btn_start">Start Android Auto</string>
+    <string name="btn_open">Open Android Auto</string>
+    <string name="btn_retry">Try Again</string>
+    <string name="btn_wifi">Open Wi-Fi Settings</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_disconnect">Disconnect</string>
+
+    <string name="notif_channel">Android Auto Session</string>
+    <string name="notif_connecting">Connecting to your phone</string>
+    <string name="notif_running">Android Auto is running</string>
+</resources>

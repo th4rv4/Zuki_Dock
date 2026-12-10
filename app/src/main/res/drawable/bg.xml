@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zuki Dock home background: near-black with a blue glow top-left and a pink glow bottom-right. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#07080F" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.1"
+                android:centerY="0.05"
+                android:gradientRadius="420dp"
+                android:startColor="#594678FF"
+                android:endColor="#0007080F" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.95"
+                android:centerY="1.0"
+                android:gradientRadius="420dp"
+                android:startColor="#4DFF50AA"
+                android:endColor="#0007080F" />
+        </shape>
+    </item>
+</layer-list>
