@@ -41,6 +41,8 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private val main = Handler(Looper.getMainLooper())
     private var sample: Bitmap? = null
     private var mediaVotes = 0
+    /** Until when to check quickly, after a tap that may have changed Android Auto's layout. */
+    private var fastUntilMs = 0L
 
     private val onDockChanged: () -> Unit = {
         if (Dock.state != Dock.State.RUNNING) finish()
@@ -148,27 +150,41 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     /**
-     * Looks at Android Auto's picture under our card about once a second to tell whether its
-     * media card is there. The media card has two page dots in its top right corner, one white
-     * and one dim; a map in that panel doesn't. Two readings in a row are
-     * needed to switch, so a passing frame can't make the card flicker.
+     * Looks at Android Auto's picture under our card to tell whether its media card is there.
+     * The media card has two page dots in its top right corner, one white and one dim; a map in
+     * that panel doesn't.
+     *
+     * Normally this checks twice a second and needs two readings in a row to switch, so a passing
+     * frame can't make the card flicker. A tap on Android Auto's side bar or on the left panel
+     * can change the layout, so for a few seconds after one the picture is checked every 150 ms
+     * and a single reading is enough to switch either way.
      */
     private val watchPanel = object : Runnable {
         override fun run() {
             if (!Dock.media.active) return
+            val fast = android.os.SystemClock.elapsedRealtime() < fastUntilMs
             val isMedia = mediaCardShowing()
             if (isMedia != null) {
                 mediaVotes = if (isMedia) (mediaVotes + 1).coerceAtLeast(1) else (mediaVotes - 1).coerceAtMost(-1)
-                if (mediaVotes >= 2 && !music.panelIsMedia) {
-                    Log.i("Projection: Android Auto's media card is back in the left panel; showing our card")
+                val needed = if (fast) 1 else 2
+                if (mediaVotes >= needed && !music.panelIsMedia) {
+                    Log.i("Projection: Android Auto's media card is in the left panel; showing our card")
                     music.panelIsMedia = true
-                } else if (mediaVotes <= -2 && music.panelIsMedia) {
-                    Log.i("Projection: something else is in the left panel (a music app is open on the big area); hiding our card")
+                } else if (mediaVotes <= -needed && music.panelIsMedia) {
+                    Log.i("Projection: something else is in the left panel; hiding our card")
                     music.panelIsMedia = false
                 }
             }
-            main.postDelayed(this, 1000)
+            main.postDelayed(this, if (fast) FAST_CHECK_MS else CHECK_MS)
         }
+    }
+
+    /** A tap that may change what Android Auto shows where. */
+    private fun layoutMayChange() {
+        if (!Dock.media.active) return
+        fastUntilMs = android.os.SystemClock.elapsedRealtime() + FAST_WINDOW_MS
+        main.removeCallbacks(watchPanel)
+        main.postDelayed(watchPanel, FAST_CHECK_MS)
     }
 
     /** True if the page dots of Android Auto's media card are visible, null if we can't tell yet. */
@@ -178,9 +194,14 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         if (w <= 0 || h <= 0 || !view.isAvailable) return null
         val bmp = sample?.takeIf { it.width == w && it.height == h }
             ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { sample = it }
+        val g = geometry ?: return null
+        // getBitmap gives the whole video frame, margins included, without our crop. Turn a
+        // position on screen into the same position in the frame.
         view.getBitmap(bmp)
         fun lum(fx: Float, fy: Float): Int {
-            val c = bmp.getPixel((fx * w).toInt().coerceIn(0, w - 1), (fy * h).toInt().coerceIn(0, h - 1))
+            val vx = (g.marginWidth / 2f + fx * g.contentWidth) / g.videoWidth
+            val vy = (g.marginHeight / 2f + fy * g.contentHeight) / g.videoHeight
+            val c = bmp.getPixel((vx * w).toInt().coerceIn(0, w - 1), (vy * h).toInt().coerceIn(0, h - 1))
             return (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
         }
         val dotA = lum(DOT_A_X, DOT_Y)
@@ -204,6 +225,12 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun onTouch(e: MotionEvent) {
         val g = geometry ?: return
         val session = Dock.session ?: return
+        if (e.actionMasked == MotionEvent.ACTION_UP && e.pointerCount == 1) {
+            // Our card takes its own taps, so a tap reaching the picture on the left means the map
+            // is there; and the side bar on the right switches apps.
+            val fx = e.x / view.width.coerceAtLeast(1)
+            if (fx > RAIL_X || fx < CARD_LEFT + CARD_WIDTH) layoutMayChange()
+        }
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> 0
             MotionEvent.ACTION_UP -> 1
@@ -243,6 +270,12 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
         private const val DOT_B_X = 0.3047f
         private const val DOT_Y = 0.0626f
         private const val DOT_GAP = 0.0141f
+
+        /** Android Auto's side bar of apps starts here, as a share of the screen width. */
+        private const val RAIL_X = 0.935f
+        private const val CHECK_MS = 500L
+        private const val FAST_CHECK_MS = 150L
+        private const val FAST_WINDOW_MS = 3_000L
     }
 
     private fun hideSystemBars() {
