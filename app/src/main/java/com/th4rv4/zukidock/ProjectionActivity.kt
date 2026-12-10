@@ -139,10 +139,17 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun placeMusicCard(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         val lp = musicView.layoutParams as FrameLayout.LayoutParams
-        val left = (width * CARD_LEFT).toInt()
-        val top = (height * CARD_TOP).toInt()
-        val w = (width * CARD_WIDTH).toInt()
-        val h = (height * CARD_HEIGHT).toInt()
+        // A couple of pixels larger on every side, so Android Auto's card edge never peeks out
+        // from under ours.
+        val bleed = Math.round(2 * width / 2340f).coerceAtLeast(1)
+        val left = Math.round(width * CARD_LEFT) - bleed
+        val top = Math.round(height * CARD_TOP) - bleed
+        val w = Math.round(width * CARD_WIDTH) + 2 * bleed
+        val h = Math.round(height * CARD_HEIGHT) + 2 * bleed
+        // Android Auto's corners are part of its layout, not this phone's display size setting,
+        // so match them in screen pixels too (44 px on a 2340 px wide screen).
+        (musicView.background?.mutate() as? android.graphics.drawable.GradientDrawable)
+            ?.cornerRadius = 44f * width / 2340
         if (lp.leftMargin == left && lp.topMargin == top && lp.width == w && lp.height == h) return
         lp.leftMargin = left
         lp.topMargin = top
@@ -290,11 +297,11 @@ class ProjectionActivity : Activity(), TextureView.SurfaceTextureListener {
 
     companion object {
         // Android Auto's media card on this screen, as shares of the screen (measured from a
-        // 2340x1080 screenshot: 18,18 to 768,1062 px).
-        private const val CARD_LEFT = 0.0078f
-        private const val CARD_TOP = 0.0169f
-        private const val CARD_WIDTH = 0.3203f
-        private const val CARD_HEIGHT = 0.9662f
+        // 2340x1080 screenshot: 750x1044 px starting at 18,18).
+        private const val CARD_LEFT = 18f / 2340
+        private const val CARD_TOP = 18f / 1080
+        private const val CARD_WIDTH = 750f / 2340
+        private const val CARD_HEIGHT = 1044f / 1080
 
         // The two page dots in the media card's top right corner, measured from the same
         // screenshots (1280x591 scale: dots at 372,37 and 390,37), and how far either side of
